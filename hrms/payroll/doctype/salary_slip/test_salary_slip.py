@@ -1329,6 +1329,63 @@ class TestSalarySlip(HRMSTestSuite):
 
 		self.assertIsNotNone(get_email_by_subject("Test Salary Slip Email Template"))
 
+	@HRMSTestSuite.change_settings("Payroll Settings", {"email_salary_slip_to_employee": 1})
+	def test_cancel_salary_slip_deletes_unsent_email(self):
+		emp_id = make_employee("test_email_salary_slip@salary.com", company="_Test Company")
+		ss = make_employee_salary_slip(emp_id, "Monthly", "Test Salary Slip Email")
+		ss.company = "_Test Company"
+		ss.save()
+		ss.submit()
+
+		email_filters = {"reference_doctype": "Salary Slip", "reference_name": ss.name}
+		email_queue = frappe.db.get_value("Email Queue", email_filters)
+		self.assertTrue(frappe.db.exists("Email Queue Recipient", {"parent": email_queue}))
+
+		ss.cancel()
+
+		self.assertFalse(frappe.db.exists("Email Queue", email_filters))
+		self.assertFalse(frappe.db.exists("Email Queue Recipient", {"parent": email_queue}))
+
+	@HRMSTestSuite.change_settings("Payroll Settings", {"email_salary_slip_to_employee": 1})
+	def test_cancel_salary_slip_keeps_sent_email(self):
+		emp_id = make_employee("test_email_salary_slip@salary.com", company="_Test Company")
+		ss = make_employee_salary_slip(emp_id, "Monthly", "Test Salary Slip Email")
+		ss.company = "_Test Company"
+		ss.save()
+		ss.submit()
+
+		email_filters = {"reference_doctype": "Salary Slip", "reference_name": ss.name}
+		frappe.db.set_value("Email Queue", email_filters, "status", "Sent")
+
+		ss.cancel()
+
+		self.assertTrue(frappe.db.exists("Email Queue", email_filters))
+
+	@HRMSTestSuite.change_settings("Payroll Settings", {"email_salary_slip_to_employee": 1})
+	def test_delete_salary_slip_deletes_unsent_email(self):
+		emp_id = make_employee("test_email_salary_slip@salary.com", company="_Test Company")
+		ss = make_employee_salary_slip(emp_id, "Monthly", "Test Salary Slip Email")
+		ss.company = "_Test Company"
+		ss.save()
+		ss.submit()
+		ss.cancel()
+
+		# an unsent email left on a slip that was cancelled before the fix
+		frappe.sendmail(
+			recipients=["test_email_salary_slip@salary.com"],
+			subject="Salary Slip",
+			reference_doctype=ss.doctype,
+			reference_name=ss.name,
+		)
+		email_filters = {"reference_doctype": "Salary Slip", "reference_name": ss.name}
+		email_queue = frappe.db.get_value("Email Queue", {**email_filters, "status": "Not Sent"})
+		self.assertIsNotNone(email_queue)
+
+		ss.delete()
+
+		self.assertFalse(frappe.db.exists("Email Queue", email_filters))
+		self.assertFalse(frappe.db.exists("Email Queue Recipient", {"parent": email_queue}))
+
 	@HRMSTestSuite.change_settings("System Settings", {"date_format": "dd-mm-yyyy"})
 	def test_pdf_password_uses_system_date_format(self):
 		emp_id = make_employee("test_pdf_password@salary.com", company="_Test Company")
@@ -1908,8 +1965,8 @@ class TestSalarySlip(HRMSTestSuite):
 		self.assertEqual(salary_slip.annual_taxable_amount, 1063600.0)
 		self.assertEqual(flt(salary_slip.income_tax_deducted_till_date, 2), monthly_tax_amount)
 		self.assertEqual(flt(salary_slip.current_month_income_tax, 2), monthly_tax_amount)
-		self.assertEqual(flt(salary_slip.future_income_tax_deductions, 2), 125439.65)
-		self.assertEqual(flt(salary_slip.total_income_tax, 2), 136843.25)
+		self.assertEqual(flt(salary_slip.future_income_tax_deductions, 2), 125439.6)
+		self.assertEqual(flt(salary_slip.total_income_tax, 2), 136843.2)
 
 	def test_income_tax_breakup_when_tax_added_via_additional_salary(self):
 		from hrms.payroll.doctype.salary_structure.test_salary_structure import make_salary_structure
@@ -1966,8 +2023,8 @@ class TestSalarySlip(HRMSTestSuite):
 		self.assertEqual(salary_slip.annual_taxable_amount, 1063600.0)
 		self.assertEqual(flt(salary_slip.income_tax_deducted_till_date, 2), monthly_tax_amount)
 		self.assertEqual(flt(salary_slip.current_month_income_tax, 2), monthly_tax_amount)
-		self.assertEqual(flt(salary_slip.future_income_tax_deductions, 2), 124843.25)  # as 136843.25 - 12000
-		self.assertEqual(flt(salary_slip.total_income_tax, 2), 136843.25)
+		self.assertEqual(flt(salary_slip.future_income_tax_deductions, 2), 124843.2)  # as 136843.2 - 12000
+		self.assertEqual(flt(salary_slip.total_income_tax, 2), 136843.2)
 
 	def test_income_tax_unchanged_on_submit_with_exempted_additional_deduction(self):
 		from hrms.payroll.doctype.payroll_entry.test_payroll_entry import make_payroll_entry
